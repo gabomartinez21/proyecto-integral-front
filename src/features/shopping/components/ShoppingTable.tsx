@@ -19,7 +19,7 @@ export function ShoppingTable({ items, onBuy }: ShoppingTableProps) {
             <Th>Disponible</Th>
             <Th>Comprar</Th>
             <Th>Estimado</Th>
-            {onBuy && <Th>Ingreso</Th>}
+            {onBuy && <Th className="print:hidden">Ingreso</Th>}
           </tr>
         </thead>
         <tbody>
@@ -41,7 +41,7 @@ export function ShoppingTable({ items, onBuy }: ShoppingTableProps) {
               </Td>
               <Td>{formatMoney(i.buy * i.cost)}</Td>
               {onBuy && (
-                <Td>
+                <Td className="print:hidden">
                   {i.buy > 0 ? (
                     <Button variant="link" onClick={() => onBuy(i)}>
                       ✓ Marcar comprado

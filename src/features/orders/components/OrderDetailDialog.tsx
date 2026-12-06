@@ -1,10 +1,8 @@
 import { useState } from 'react'
 import {
   Button,
-  Field,
   FormActions,
   FormError,
-  Input,
   ListRow,
   Modal,
   Notice,
@@ -18,9 +16,10 @@ import {
   type OrderStatus,
 } from '@/domain'
 import { useCommand } from '@/hooks/useCommand'
-import { useIsOwner } from '@/stores/auth.store'
 import { formatMoney, formatShortDate } from '@/lib/format'
+import { useIsOwner } from '@/stores/auth.store'
 import { useKitchenData } from '@/stores/kitchen.store'
+import { DeliveryDialog } from './DeliveryDialog'
 import { OrderFormDialog } from './OrderFormDialog'
 import { PaymentDialog } from './PaymentDialog'
 
@@ -33,13 +32,12 @@ const NEXT_LABEL: Partial<Record<OrderStatus, string>> = {
   Confirmado: 'Confirmar y reservar',
   'En preparación': 'Pasar a preparación',
   'Listo para entrega': 'Marcar listo para entrega',
-  Entregado: 'Marcar entregado',
+  Entregado: 'Confirmar entrega',
 }
 
 export function OrderDetailDialog({ orderId, onClose }: OrderDetailDialogProps) {
   const { orders } = useKitchenData()
   const order = orders.find((o) => o.id === orderId)
-  // Al cerrarse se desmonta el contenido, así el error de un intento previo no reaparece.
   if (!order) return null
   return <OrderDetail order={order} onClose={onClose} />
 }
@@ -48,24 +46,22 @@ function OrderDetail({ order, onClose }: { order: Order; onClose: () => void }) 
   const { run, error, pending } = useCommand()
   const [editing, setEditing] = useState(false)
   const [paying, setPaying] = useState(false)
-  const [receiver, setReceiver] = useState('')
+  const [delivering, setDelivering] = useState(false)
   const isOwner = useIsOwner()
 
   const next = nextOrderStatus(order)
-
-  // Al confirmar, el dominio (y luego el backend) verifica el stock y lista los insumos faltantes.
-  const changeStatus = async (status: OrderStatus) => {
-    if (status === 'Cancelado' && !confirm('¿Cancelar este pedido y liberar sus reservas?')) return
-    const payload = {
-      id: order.id,
-      status,
-      receiver: status === 'Entregado' ? receiver : undefined,
-    }
-    if (await run({ type: 'order/changeStatus', payload })) onClose()
-  }
-
+  const canDeliver = order.status === 'En preparación' || order.status === 'Listo para entrega'
   const canCancel = order.status === 'Pendiente de pago' || order.status === 'Confirmado'
   const needsPayment = order.status === 'Pendiente de pago' && order.paymentStatus !== 'Validado'
+
+  const changeStatus = async (status: OrderStatus) => {
+    if (status === 'Entregado') {
+      setDelivering(true)
+      return
+    }
+    if (status === 'Cancelado' && !confirm('¿Cancelar este pedido y liberar sus reservas?')) return
+    if (await run({ type: 'order/changeStatus', payload: { id: order.id, status } })) onClose()
+  }
 
   if (paying) {
     return (
@@ -73,6 +69,17 @@ function OrderDetail({ order, onClose }: { order: Order; onClose: () => void }) 
         orderId={order.id}
         title={`Aprobar pago · Pedido ${formatOrderNumber(order)}`}
         onClose={() => setPaying(false)}
+      />
+    )
+  }
+
+  if (delivering) {
+    return (
+      <DeliveryDialog
+        orderId={order.id}
+        title={`Confirmar entrega · Pedido ${formatOrderNumber(order)}`}
+        onClose={() => setDelivering(false)}
+        onDelivered={onClose}
       />
     )
   }
@@ -108,19 +115,9 @@ function OrderDetail({ order, onClose }: { order: Order; onClose: () => void }) 
             }${order.paymentProofUrl ? ' · con comprobante' : ''}`
           : 'pendiente de validación por la dueña'}
         {order.deliveryReceiver ? ` · Recibió: ${order.deliveryReceiver}` : ''}
+        {order.deliveryProofUrl ? ' · con foto de entrega' : ''}
+        {order.deliveredBy ? ` · Entregado por ${order.deliveredBy}` : ''}
       </p>
-      {next === 'Entregado' && (
-        <div className="mt-4">
-          <Field label="¿Quién recibió el pedido?">
-            <Input
-              value={receiver}
-              maxLength={150}
-              placeholder="Nombre del receptor"
-              onChange={(e) => setReceiver(e.target.value)}
-            />
-          </Field>
-        </div>
-      )}
 
       <FormError message={error} />
       <FormActions>
@@ -140,6 +137,11 @@ function OrderDetail({ order, onClose }: { order: Order; onClose: () => void }) 
             onClick={() => setPaying(true)}
           >
             Aprobar pago
+          </Button>
+        )}
+        {canDeliver && next !== 'Entregado' && (
+          <Button disabled={pending} onClick={() => setDelivering(true)}>
+            Confirmar entrega
           </Button>
         )}
         {next && (

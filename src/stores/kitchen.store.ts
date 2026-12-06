@@ -28,6 +28,8 @@ interface KitchenStore {
   validatePayment: (orderId: string, code: string, proof: File | null) => Promise<void>
   /** HU023: registra la compra de un insumo de la lista semanal. */
   confirmPurchase: (ingredientId: string, quantity: number) => Promise<void>
+  /** HU025: confirma entrega con evidencia o receptor. */
+  deliverOrder: (orderId: string, receiver: string, proof: File | null) => Promise<void>
 }
 
 const toOrderFields = (order: Order): kitchenApi.OrderFields => ({
@@ -186,6 +188,23 @@ export const useKitchenStore = create<KitchenStore>()((set, get) => ({
     try {
       try {
         await kitchenApi.confirmPurchase(ingredientId, quantity)
+      } finally {
+        await get()
+          .refresh()
+          .catch(() => {})
+      }
+    } finally {
+      set({ busy: false })
+    }
+  },
+
+  deliverOrder: async (orderId, receiver, proof) => {
+    if (!useAuthStore.getState().user) throw new Error('Inicia sesión.')
+    if (get().busy) throw new Error('Espera a que termine la operación anterior.')
+    set({ busy: true })
+    try {
+      try {
+        await kitchenApi.deliverOrder(orderId, { receiver, proof })
       } finally {
         await get()
           .refresh()

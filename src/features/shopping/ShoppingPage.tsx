@@ -4,10 +4,11 @@ import { Button, Footnote, Panel, PanelHeader, StatCard, StatGrid } from '@/comp
 import { shoppingList, type ShoppingItem } from '@/domain'
 import { addDays } from '@/lib/dates'
 import { errorMessage } from '@/lib/errors'
-import { formatMoney } from '@/lib/format'
-import { useIsOwner } from '@/stores/auth.store'
+import { formatMoney, formatQuantity, formatShortDate } from '@/lib/format'
 import { kitchenApi } from '@/services/api'
+import { useIsOwner } from '@/stores/auth.store'
 import { useKitchenData } from '@/stores/kitchen.store'
+import { toast } from '@/stores/toast.store'
 import { useWeekStore } from '@/stores/week.store'
 import { PurchaseDialog } from './components/PurchaseDialog'
 import { ShoppingTable } from './components/ShoppingTable'
@@ -17,13 +18,10 @@ export function ShoppingPage() {
   const isOwner = useIsOwner()
   const start = useWeekStore((s) => s.start)
   const end = addDays(start, 6)
-  // Plan B si el servidor no responde: mismo cálculo (misma regla) hecho en el cliente.
   const localItems = useMemo(() => shoppingList(state, start, end), [state, start, end])
   const [remote, setRemote] = useState<kitchenApi.ShoppingListResult | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
 
-  // La lista la calcula el backend (HU021/HU022); se vuelve a pedir al cambiar la semana
-  // o cuando cambian pedidos e insumos (p. ej. tras registrar una compra).
   useEffect(() => {
     let cancelled = false
     kitchenApi
@@ -47,6 +45,32 @@ export function ShoppingPage() {
   const budget = remote?.budget ?? items.reduce((sum, i) => sum + i.buy * i.cost, 0)
   const [buying, setBuying] = useState<ShoppingItem | null>(null)
 
+  const copyForWhatsApp = async () => {
+    const toBuy = items.filter((i) => i.buy > 0)
+    if (!toBuy.length) {
+      toast('Stock suficiente para los pedidos de la semana.')
+      return
+    }
+    const text = [
+      '*LISTA DE COMPRAS — SABORES DE BARBARITA*',
+      `Período: ${formatShortDate(start)} – ${formatShortDate(end)}`,
+      '--------------------------------',
+      ...toBuy.map(
+        (i) =>
+          `• *${i.name}*: ${formatQuantity(i.buy)} ${i.unit} (Est. ${formatMoney(i.buy * i.cost)})`,
+      ),
+      '--------------------------------',
+      `*Presupuesto estimado:* ${formatMoney(budget)}`,
+    ].join('\n')
+
+    try {
+      await navigator.clipboard.writeText(text)
+      toast('Lista copiada para WhatsApp')
+    } catch {
+      toast('No se pudo copiar al portapapeles')
+    }
+  }
+
   return (
     <>
       <PageHeader
@@ -55,7 +79,7 @@ export function ShoppingPage() {
       />
       <WeekToolbar />
       {loadError && (
-        <p role="alert" className="mb-3 text-[13px] text-error">
+        <p role="alert" className="mb-3 text-[13px] text-error print:hidden">
           No se pudo leer la lista del servidor ({loadError}). Se muestra un cálculo local.
         </p>
       )}
@@ -73,8 +97,23 @@ export function ShoppingPage() {
       </StatGrid>
       <Panel>
         <PanelHeader title="Lista de compras semanal">
-          <Button onClick={() => window.print()}>Imprimir lista</Button>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => void copyForWhatsApp()}>Copiar para WhatsApp</Button>
+            <Button variant="primary" onClick={() => window.print()}>
+              Descargar PDF
+            </Button>
+          </div>
         </PanelHeader>
+
+        {/* Encabezado limpio visible solo al descargar/imprimir PDF (HU027) */}
+        <div className="mb-4 hidden border-b border-line pb-3 print:block">
+          <h1 className="font-serif text-2xl">Sabores de Barbarita · Lista de Compras</h1>
+          <p className="text-xs text-muted">
+            Período: {formatShortDate(start)} – {formatShortDate(end)} · Presupuesto estimado:{' '}
+            <strong>{formatMoney(budget)}</strong>
+          </p>
+        </div>
+
         <ShoppingTable items={items} onBuy={isOwner ? setBuying : undefined} />
       </Panel>
       <Footnote>

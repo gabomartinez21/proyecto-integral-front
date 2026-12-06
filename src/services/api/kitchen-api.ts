@@ -66,6 +66,8 @@ const pedidoSchema = z.object({
   paymentProofUrl: z.optional(z.nullable(z.string())),
   paymentValidatedBy: z.optional(z.nullable(z.string())),
   deliveryReceiver: z.optional(z.nullable(z.string())),
+  deliveryProofUrl: z.optional(z.nullable(z.string())),
+  deliveredBy: z.optional(z.nullable(z.string())),
   items: z.array(
     z.object({
       productId: id,
@@ -283,4 +285,34 @@ export async function confirmPurchase(ingredientId: string, quantity: number): P
     method: 'POST',
     body: { insumo_id: toNumericId(ingredientId), quantity },
   })
+}
+
+/** HU025: confirmar entrega con foto JPG/PNG (máx. 5 MB) o nombre del receptor. */
+export async function deliverOrder(
+  orderId: string,
+  input: { receiver?: string; proof?: File | null },
+): Promise<void> {
+  const form = new FormData()
+  if (input.receiver?.trim()) form.append('receptor', input.receiver.trim())
+  if (input.proof) form.append('evidencia', input.proof)
+  await apiRequest(`/pedidos/${toNumericId(orderId)}/entregar`, { method: 'PATCH', body: form })
+}
+
+// --- Configuración del negocio (HU019) ---
+
+const topeDiarioSchema = z.object({ tope_pedidos_diario: z.number() })
+
+export async function fetchDailyLimit(): Promise<number> {
+  const data = topeDiarioSchema.parse(await apiRequest('/configuracion/tope-diario'))
+  return data.tope_pedidos_diario
+}
+
+export async function updateDailyLimit(limit: number): Promise<number> {
+  const data = topeDiarioSchema.parse(
+    await apiRequest('/configuracion/tope-diario', {
+      method: 'PUT',
+      body: { tope_pedidos_diario: limit },
+    }),
+  )
+  return data.tope_pedidos_diario
 }

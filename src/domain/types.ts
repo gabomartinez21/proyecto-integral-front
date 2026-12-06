@@ -67,6 +67,8 @@ export interface Order {
   paymentProofUrl?: string | null
   paymentValidatedBy?: string | null
   deliveryReceiver?: string | null
+  deliveryProofUrl?: string | null
+  deliveredBy?: string | null
 }
 
 export interface StockMovement {
